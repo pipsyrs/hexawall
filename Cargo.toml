@@ -1,0 +1,61 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/pipsyrs/hexawall"
+publish = false
+
+[workspace.dependencies]
+hexawall-cleaner = { path = "crates/hexawall-cleaner" }
+hexawall-core = { path = "crates/hexawall-core" }
+hexawall-engine = { path = "crates/hexawall-engine" }
+hexawall-ipc = { path = "crates/hexawall-ipc" }
+hexawall-platform = { path = "crates/hexawall-platform" }
+hexawall-quarantine = { path = "crates/hexawall-quarantine" }
+hexawall-scanner = { path = "crates/hexawall-scanner" }
+
+bzip2 = "0.6"
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
+clap = { version = "4.6", features = ["derive"] }
+flate2 = "1.1"
+getrandom = "0.4"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
+memchr = "2.7"
+proptest = "1.12"
+ruzstd = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sevenz-rust2 = { version = "0.30", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
+sha2 = "0.11"
+tar = { version = "0.4", default-features = false }
+tempfile = "3.27"
+thiserror = "2.0"
+walkdir = "3.1"
+yara-x = "1.25"
+zip = { version = "9.10", default-features = false, features = ["bzip2", "deflate", "deflate64"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+# Unoptimized YARA-X and hashing make tests needlessly slow.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+# Reads every byte of every file, so scans would crawl without this.
+[profile.dev.package.hexawall-engine]
+opt-level = 2

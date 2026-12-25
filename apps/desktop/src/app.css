@@ -1,0 +1,156 @@
+:root {
+  --page: #e9eef3;
+  --surface: #ffffff;
+  --sunken: #f3f6f9;
+  --selected: #ffffff;
+  --line: #ccd6e0;
+  --text: #16222e;
+  --muted: #526273;
+  --danger: #b92d27;
+  --warning: #8f5600;
+  --accent: #228cfa;
+  --accent-text: #1a6cc1;
+  --accent-fill: #1c75d1;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --page: #131b24;
+  --surface: #1a2430;
+  --sunken: #212d3b;
+  --selected: #2a3a4b;
+  --line: #37485a;
+  --text: #e8eef4;
+  --muted: #a3b3c3;
+  --danger: #ff8a80;
+  --warning: #f0b357;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface);
+  color: var(--text);
+  font-family: "Archivo Variable", system-ui, sans-serif;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul {
+  list-style: none;
+}
+
+h1 {
+  font-size: 2rem;
+  font-weight: 650;
+  font-stretch: 118%;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+  font-stretch: 112%;
+  line-height: 1.3;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.button {
+  min-height: 2.375rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 550;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--sunken);
+  border-color: var(--muted);
+}
+
+.button:disabled {
+  opacity: 0.55;
+}
+
+.button.primary {
+  border-color: transparent;
+  background: var(--accent-fill);
+  color: #ffffff;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-fill) 88%, black);
+}
+
+.button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.button.large {
+  min-height: 2.875rem;
+  padding-inline: 1.375rem;
+  font-size: 1.0625rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  max-width: 46rem;
+  padding: 2.25rem 2.5rem 3rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

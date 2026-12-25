@@ -1,0 +1,15 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "publisher": "HexaWall contributors",
+    "homepage": "https://github.com/pipsyrs/hexawall",
+    "shortDescription": "Malware scanner",
+    "copyright": "HexaWall contributors",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../../../LICENSE",
+    "createUpdaterArtifacts": true,
+    "externalBin": ["binaries/hexawall-worker", "binaries/hexawall"]
+  }
+}

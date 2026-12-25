@@ -1,0 +1,112 @@
+name: Release
+
+# Pushing a tag equal to the VERSION file, such as beta-0.1.0, builds every
+# platform and prepares a draft. Installed copies see the update only after the
+# owner publishes the draft.
+#
+# Needs the secret TAURI_SIGNING_PRIVATE_KEY. Without it the build fails, so an
+# unsigned update can never be released.
+on:
+  push:
+    tags: ["beta-*", "v*", "[0-9]*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64, bundles: "deb,rpm" }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, bundles: "deb,rpm" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, bundles: nsis }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64, bundles: "app,dmg" }
+          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64, bundles: "app,dmg" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      NAME: ${{ matrix.name }}
+      BUNDLES: ${{ matrix.bundles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the tag matches the version
+        run: test "$GITHUB_REF_NAME" = "$(tr -d '[:space:]' < VERSION)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
+      - run: rustup target add "$TARGET"
+      - name: Build the interface
+        working-directory: apps/desktop
+        run: npm ci && npm run build
+      - name: Build the scanner
+        run: |
+          cargo build --release --locked --target "$TARGET" -p hexawall-cli -p hexawall-worker
+          mkdir -p apps/desktop/src-tauri/binaries
+          suffix=""; if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          for program in hexawall hexawall-worker; do
+            cp "target/$TARGET/release/$program$suffix" "apps/desktop/src-tauri/binaries/$program-$TARGET$suffix"
+          done
+      # Compiled without the signing key, so build scripts of libraries cannot read it.
+      - name: Build the app
+        working-directory: apps/desktop
+        run: npx tauri build --ci --no-bundle --target "$TARGET" --config src-tauri/tauri.bundle.conf.json
+      - name: Package and sign
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: npx tauri bundle --ci --target "$TARGET" --bundles "$BUNDLES" --config src-tauri/tauri.bundle.conf.json
+      - name: Collect the files
+        run: |
+          mkdir dist
+          cd "target/$TARGET/release/bundle"
+          find . -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.sig' \) \
+            ! -name '*.app.tar.gz.sig' -exec cp {} "$GITHUB_WORKSPACE/dist/" \;
+          if [ "$RUNNER_OS" = macOS ]; then
+            cp macos/HexaWall.app.tar.gz "$GITHUB_WORKSPACE/dist/HexaWall-$NAME.app.tar.gz"
+            cp macos/HexaWall.app.tar.gz.sig "$GITHUB_WORKSPACE/dist/HexaWall-$NAME.app.tar.gz.sig"
+          fi
+          ls -l "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      # Not marked as a pre-release: GitHub leaves those out of the "latest"
+      # address that installed copies check.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node apps/desktop/scripts/latest.ts dist
+          node -p 'JSON.parse(require("fs").readFileSync("dist/latest.json")).notes' > notes.md
+          rm dist/*.sig
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "HexaWall $GITHUB_REF_NAME" --notes-file notes.md dist/*

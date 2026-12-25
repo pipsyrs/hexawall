@@ -1,0 +1,33 @@
+[package]
+name = "hexawall-engine"
+description = "Malware detection engine for HexaWall"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bzip2.workspace = true
+flate2.workspace = true
+hexawall-core.workspace = true
+lzma-rust2.workspace = true
+memchr.workspace = true
+ruzstd.workspace = true
+sevenz-rust2.workspace = true
+sha2.workspace = true
+tar.workspace = true
+thiserror.workspace = true
+yara-x.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+lzma-rust2 = { workspace = true, features = ["encoder"] }
+proptest.workspace = true
+sevenz-rust2 = { workspace = true, features = ["compress"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true
+

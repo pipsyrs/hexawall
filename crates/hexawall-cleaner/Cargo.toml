@@ -1,0 +1,19 @@
+[package]
+name = "hexawall-cleaner"
+description = "Finds and removes files that no longer serve a purpose"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hexawall-platform.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

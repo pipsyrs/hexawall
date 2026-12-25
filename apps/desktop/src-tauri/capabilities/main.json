@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The window may listen for dropped files. Everything else goes through HexaWall's own commands.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
