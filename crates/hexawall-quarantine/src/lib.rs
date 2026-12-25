@@ -163,14 +163,17 @@ impl Vault {
         let written = File::open(self.blob_path(id))
             .map_err(Error::from)
             .and_then(|blob| blob::unseal(blob, &mut output, &record.key()?))
-            .and_then(|_| Ok(record.apply_attributes(&output)?))
+            .and_then(|_| {
+                // Writing the mark changes the date, so the attributes come after it.
+                mark_as_downloaded(&target);
+                Ok(record.apply_attributes(&output)?)
+            })
             .and_then(|()| Ok(output.sync_all()?));
         drop(output);
         if let Err(e) = written {
             let _ = fs::remove_file(&target);
             return Err(e);
         }
-        mark_as_downloaded(&target);
         self.discard(id)?;
         Ok(target)
     }
