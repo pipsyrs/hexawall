@@ -3,7 +3,7 @@
 Changes that people using HexaWall will notice. The Indonesian version is in
 [CHANGELOG.id.md](CHANGELOG.id.md).
 
-## beta-0.1.0 - 2026-12-25
+## beta-0.1.0 - 2026-12-26
 
 ### New
 
