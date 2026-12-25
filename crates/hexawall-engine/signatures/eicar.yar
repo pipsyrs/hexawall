@@ -4,7 +4,7 @@ rule EICAR_Test_File
     meta:
         description = "EICAR antivirus test file (harmless)"
         author = "HexaWall"
-        license = "GPL-3.0-or-later"
+        license = "MIT"
         reference = "https://www.eicar.org/download-anti-malware-testfile/"
         confidence = "high"
 

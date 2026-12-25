@@ -53,6 +53,11 @@ mod unix {
         assert!(fs::read_dir(dir).unwrap().next().is_some());
         assert!(std::thread::spawn(|| 1).join().is_ok());
 
+        let limit = usize::try_from(hexawall_platform::WORKER_MEMORY_LIMIT).unwrap();
+        let can_hold = |size| Vec::<u8>::new().try_reserve_exact(size).is_ok();
+        assert!(can_hold(limit / 2), "half the memory limit must be usable");
+        assert!(!can_hold(limit * 2), "memory must be limited");
+
         assert!(TcpStream::connect(address).is_err(), "TCP must be blocked");
         assert!(!sends_udp(), "UDP must be blocked");
         assert!(!start_program(), "starting programs must be blocked");

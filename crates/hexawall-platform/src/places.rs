@@ -28,8 +28,9 @@ pub fn is_system_path(path: &Path) -> bool {
         let plain = |path: &str| path.trim_start_matches(r"\\?\").to_lowercase();
         let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
         let (path, root) = (plain(&path.to_string_lossy()), plain(&root));
-        return path.starts_with(&format!(r"{root}\"))
-            && !path.starts_with(&format!(r"{root}\temp\"));
+        return path == root
+            || path.starts_with(&format!(r"{root}\"))
+                && !path.starts_with(&format!(r"{root}\temp\"));
     }
     let folders: &[&str] = if cfg!(target_os = "macos") {
         &["/System", "/usr", "/bin", "/sbin"]

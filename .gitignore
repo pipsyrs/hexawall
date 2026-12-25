@@ -3,6 +3,8 @@ dist/
 node_modules/
 .env
 *.key
+# Holds the private key that signs updates.
+/.hexawall/
 .DS_Store
 /docs
 /apps/desktop/src-tauri/binaries/

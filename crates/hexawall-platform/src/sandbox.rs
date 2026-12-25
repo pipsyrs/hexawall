@@ -18,7 +18,7 @@ fn failed(error: impl std::fmt::Display) -> SandboxError {
 #[cfg(unix)]
 fn limit_resources() -> Result<(), SandboxError> {
     use nix::sys::resource::{Resource, setrlimit};
-    let limit = crate::WORKER_MEMORY_LIMIT;
+    let limit = os::memory_in_use()?.saturating_add(crate::WORKER_MEMORY_LIMIT);
     setrlimit(Resource::RLIMIT_DATA, limit, limit).map_err(failed)?;
     // A core dump would write scanned content to disk.
     setrlimit(Resource::RLIMIT_CORE, 0, 0).map_err(failed)
@@ -60,6 +60,11 @@ mod os {
         libc::SYS_add_key,
         libc::SYS_request_key,
     ];
+
+    /// Linux counts data only, of which a new process has next to nothing.
+    pub fn memory_in_use() -> Result<u64, SandboxError> {
+        Ok(0)
+    }
 
     pub fn restrict() -> Result<bool, SandboxError> {
         limit_resources()?;
@@ -104,6 +109,8 @@ mod os {
     use std::ffi::{CStr, c_char, c_int};
     use std::ptr;
 
+    use nix::sys::resource::{Resource, getrlimit, setrlimit};
+
     use super::{SandboxError, failed, limit_resources};
 
     const PROFILE: &CStr = c"(version 1)
@@ -117,6 +124,24 @@ mod os {
     unsafe extern "C" {
         fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
         fn sandbox_free_error(error: *mut c_char);
+    }
+
+    /// macOS counts the whole address space, which is huge from the start, and
+    /// refuses a limit below it. The smallest one it accepts is what is in use.
+    pub fn memory_in_use() -> Result<u64, SandboxError> {
+        const PRECISION: u64 = 1024 * 1024;
+
+        let (_, hard) = getrlimit(Resource::RLIMIT_DATA).map_err(failed)?;
+        let (mut refused, mut accepted) = (0, 1 << 48);
+        setrlimit(Resource::RLIMIT_DATA, accepted, hard).map_err(failed)?;
+        while accepted - refused > PRECISION {
+            let middle = refused + (accepted - refused) / 2;
+            match setrlimit(Resource::RLIMIT_DATA, middle, hard) {
+                Ok(()) => accepted = middle,
+                Err(_) => refused = middle,
+            }
+        }
+        Ok(accepted)
     }
 
     pub fn restrict() -> Result<bool, SandboxError> {

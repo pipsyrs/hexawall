@@ -68,6 +68,8 @@ pub fn set_locked(path: &Path, locked: bool) -> Result<(), LockError> {
     if os::was_refused(&output.status) {
         return Err(LockError::Cancelled);
     }
+    #[cfg(windows)]
+    os::guard_names(path);
     // The tools also fail for links and pipes, which cannot be locked and do
     // not need to be, so their exit code says little.
     if is_locked(path)? != locked {
@@ -223,8 +225,46 @@ mod os {
 
     pub fn is_locked(path: &Path) -> io::Result<bool> {
         path.symlink_metadata()?;
-        let output = icacls(path).output()?;
-        Ok(String::from_utf8_lossy(&output.stdout).contains("(DENY)"))
+        denies(path, "WD")
+    }
+
+    /// Windows deletes and renames a file if its folder allows that, whatever
+    /// the rules of the file say. So the folder must not allow it while
+    /// something directly inside is locked. Other files keep their own rights.
+    pub fn guard_names(path: &Path) {
+        // Fails for folders of the administrator, which do not allow it anyway.
+        if let Some(folder) = path.parent() {
+            let _ = guard(folder);
+        }
+        if path.is_dir() {
+            let _ = guard(path);
+        }
+    }
+
+    fn guard(folder: &Path) -> io::Result<()> {
+        // Its own lock already covers this.
+        if is_locked(folder)? {
+            return Ok(());
+        }
+        let mut command = icacls(folder);
+        if denies(&folder.join("*"), "WD")? {
+            command.args(["/deny", &format!("{EVERYONE}:(DC)")]);
+        } else if denies(folder, "DC")? {
+            command.args(["/remove:d", EVERYONE]);
+        } else {
+            return Ok(());
+        }
+        command.output().map(drop)
+    }
+
+    /// Whether a rule forbids this right, such as `Everyone:(DENY)(WD,DC)`.
+    fn denies(path: &Path, right: &str) -> io::Result<bool> {
+        let output = icacls(path).arg("/c").output()?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .filter(|line| line.contains("(DENY)"))
+            .filter_map(|line| line.trim_end().rsplit_once('('))
+            .any(|(_, rights)| rights.trim_end_matches(')').split(',').any(|r| r == right)))
     }
 }
 
@@ -267,7 +307,65 @@ mod tests {
         assert!(!is_locked(dir.path()).unwrap());
         assert!(is_locked(&dir.path().join("b")).is_err());
         assert_eq!(count_different(dir.path(), false), 0);
-        assert_eq!(count_different(dir.path(), true), 1);
+        // Windows folders pass their lock on, so nothing inside is counted.
+        let expected = if cfg!(windows) { 0 } else { 1 };
+        assert_eq!(count_different(dir.path(), true), expected);
+    }
+
+    /// Linux needs the administrator's password for this.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn locked_folders_cannot_be_changed_until_unlocked() {
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let folder = base.join("work");
+        std::fs::create_dir(&folder).unwrap();
+        let file = folder.join("a");
+        std::fs::write(&file, "x").unwrap();
+
+        set_locked(&folder, true).unwrap();
+        let locked = is_locked(&folder).unwrap() && is_locked(&file).unwrap();
+        let changed = [
+            std::fs::write(&file, "y").is_ok(),
+            std::fs::write(folder.join("b"), "y").is_ok(),
+            std::fs::rename(&file, folder.join("c")).is_ok(),
+            std::fs::remove_file(&file).is_ok(),
+            std::fs::rename(&folder, base.join("moved")).is_ok(),
+        ];
+        let readable = std::fs::read(&file).is_ok_and(|text| text == b"x");
+        // Unlocked before checking, so that the folder can always be removed.
+        set_locked(&folder, false).unwrap();
+        assert!(locked && readable);
+        assert_eq!(changed, [false; 5]);
+        assert!(!is_locked(&folder).unwrap() && !is_locked(&file).unwrap());
+        std::fs::write(&file, "z").unwrap();
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    /// The folder around it stays open, which must not weaken the lock.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn a_single_locked_file_cannot_be_changed_until_unlocked() {
+        let base = tempfile::tempdir().unwrap();
+        let base = base.path().canonicalize().unwrap();
+        let (file, other) = (base.join("a"), base.join("other"));
+        std::fs::write(&file, "x").unwrap();
+        std::fs::write(&other, "x").unwrap();
+
+        set_locked(&file, true).unwrap();
+        let folder_locked = is_locked(&base).unwrap();
+        let changed = [
+            std::fs::write(&file, "y").is_ok(),
+            std::fs::rename(&file, base.join("b")).is_ok(),
+            std::fs::remove_file(&file).is_ok(),
+        ];
+        let other_removed = std::fs::remove_file(&other).is_ok();
+        if file.exists() {
+            set_locked(&file, false).unwrap();
+        }
+        assert_eq!(changed, [false; 3]);
+        assert!(other_removed && !folder_locked, "only this file is locked");
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[cfg(target_os = "linux")]
