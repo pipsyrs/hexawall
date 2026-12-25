@@ -152,20 +152,21 @@ mod unix {
         let real = env!("CARGO_BIN_EXE_hexawall-worker");
         let script = dir.path().join("worker.sh");
         // Listing uses the real worker. Scanning replies "ready" and exits
-        // after reading the task and the first file header.
+        // after reading the task and the first file header. `head` would read
+        // ahead on macOS and swallow the next message, so `dd` reads bytes.
         let body = format!(
             r#"#!/bin/sh
 PATH=/usr/bin:/bin
-head -c 4 > "$0.$$.len"
+dd bs=1 count=4 > "$0.$$.len"
 size=$(od -An -tu4 "$0.$$.len" | tr -d ' ')
-head -c "$size" > "$0.$$.task"
+dd bs=1 count="$size" > "$0.$$.task"
 if grep -q '"walk"' "$0.$$.task"; then
     cat "$0.$$.len" "$0.$$.task" | {real}
     exit
 fi
 msg='{{"event":"ready","protocol":1,"sandboxed":true}}'
 printf "\\$(printf %o ${{#msg}})\\000\\000\\000%s" "$msg"
-head -c 4 > /dev/null
+dd bs=1 count=4 > /dev/null
 exit 1
 "#
         );
