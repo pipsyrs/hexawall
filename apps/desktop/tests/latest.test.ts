@@ -13,8 +13,7 @@ const FILES = [
   "HexaWall-0.2.0-1.x86_64.rpm",
   "HexaWall-0.2.0-1.aarch64.rpm",
   "HexaWall_0.2.0_x64-setup.exe",
-  "HexaWall-macos-x64.app.tar.gz",
-  "HexaWall-macos-arm64.app.tar.gz",
+  "HexaWall-macos-universal.app.tar.gz",
 ];
 
 test("notes contain only the requested release", () => {
@@ -36,6 +35,7 @@ test("the manifest lists every platform and refuses an incomplete release", (t) 
     signature: "signature of HexaWall_0.2.0_x64-setup.exe",
     url: "https://github.com/pipsyrs/hexawall/releases/download/beta-0.2.0/HexaWall_0.2.0_x64-setup.exe",
   });
+  assert.deepEqual(manifest.platforms["darwin-x86_64"], manifest.platforms["darwin-aarch64"]);
   rmSync(join(folder, FILES[0] ?? ""));
   assert.throws(() => latest(folder, "beta-0.2.0", CHANGELOG), /linux-x86_64-deb/);
 });

@@ -16,20 +16,26 @@ permissions:
 jobs:
   build:
     strategy:
+      # One failure must not throw away the other packages, since only the
+      # failed ones are built again.
+      fail-fast: false
       matrix:
         include:
           - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64, bundles: "deb,rpm" }
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, bundles: "deb,rpm" }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, bundles: nsis }
-          - { os: macos-latest, target: aarch64-apple-darwin, name: macos-arm64, bundles: "app,dmg" }
-          - { os: macos-latest, target: x86_64-apple-darwin, name: macos-x64, bundles: "app,dmg" }
+          # One package for both kinds of Mac, so a single machine is enough.
+          - { os: macos-15, target: universal-apple-darwin, name: macos-universal, bundles: "app,dmg" }
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
     env:
       TARGET: ${{ matrix.target }}
+      # What the compiler builds. Only the package for macOS has two parts.
+      PARTS: ${{ matrix.name == 'macos-universal' && 'aarch64-apple-darwin x86_64-apple-darwin' || matrix.target }}
       NAME: ${{ matrix.name }}
       BUNDLES: ${{ matrix.bundles }}
     steps:
@@ -44,17 +50,25 @@ jobs:
       # Packaging an app with a tray icon looks for the second library.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
-      - run: rustup target add "$TARGET"
+      - run: rustup target add $PARTS
       - name: Build the interface
         working-directory: apps/desktop
         run: npm ci && npm run build
       - name: Build the scanner
         run: |
-          cargo build --release --locked --target "$TARGET" -p hexawall-cli -p hexawall-worker
-          mkdir -p apps/desktop/src-tauri/binaries
+          cargo build --release --locked $(printf -- '--target %s ' $PARTS) -p hexawall-cli -p hexawall-worker
+          binaries=apps/desktop/src-tauri/binaries
+          mkdir -p "$binaries"
           suffix=""; if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           for program in hexawall hexawall-worker; do
-            cp "target/$TARGET/release/$program$suffix" "apps/desktop/src-tauri/binaries/$program-$TARGET$suffix"
+            built=()
+            for part in $PARTS; do
+              built+=("target/$part/release/$program$suffix")
+              cp "target/$part/release/$program$suffix" "$binaries/$program-$part$suffix"
+            done
+            if [ "$RUNNER_OS" = macOS ]; then
+              lipo -create "${built[@]}" -output "$binaries/$program-$TARGET"
+            fi
           done
       # Compiled without the signing key, so build scripts of libraries cannot read it.
       - name: Build the app
