@@ -3,7 +3,7 @@
 Perubahan yang terasa oleh pengguna HexaWall. Versi bahasa Inggris ada di
 [CHANGELOG.md](CHANGELOG.md).
 
-## beta-0.1.0 - 2026-12-25
+## beta-0.1.0 - 2026-12-26
 
 ### Baru
 
