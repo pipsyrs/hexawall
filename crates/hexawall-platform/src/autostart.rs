@@ -3,8 +3,18 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Tells the app that the system started it and nobody asked for its window.
+/// Tells the app that the system started it, not the user.
+pub const AUTOSTART: &str = "--autostart";
+/// Tells the app that nobody asked for its window.
 pub const MINIMIZED: &str = "--minimized";
+
+fn options(minimized: bool) -> &'static [&'static str] {
+    if minimized {
+        &[AUTOSTART, MINIMIZED]
+    } else {
+        &[AUTOSTART]
+    }
+}
 
 /// `home` is the user's home folder.
 pub fn set_autostart(home: &Path, enabled: bool, minimized: bool) -> io::Result<()> {
@@ -49,7 +59,7 @@ mod os {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use super::{MINIMIZED, remove, write};
+    use super::{options, remove, write};
 
     fn file(home: &Path) -> PathBuf {
         std::env::var_os("XDG_CONFIG_HOME")
@@ -93,11 +103,9 @@ mod os {
                 _ => quoted.push(c),
             }
         }
-        let option = if minimized { MINIMIZED } else { "" };
-        let command = format!("\"{quoted}\" {option}");
+        let options = options(minimized).join(" ");
         Ok(format!(
-            "[Desktop Entry]\nType=Application\nName=HexaWall\nExec={}\nTerminal=false\n",
-            command.trim_end()
+            "[Desktop Entry]\nType=Application\nName=HexaWall\nExec=\"{quoted}\" {options}\nTerminal=false\n"
         ))
     }
 }
@@ -107,7 +115,7 @@ mod os {
     use std::io;
     use std::path::{Path, PathBuf};
 
-    use super::{MINIMIZED, remove, write};
+    use super::{options, remove, write};
 
     const LABEL: &str = "io.github.pipsyrs.hexawall";
 
@@ -122,18 +130,17 @@ mod os {
             .replace('&', "&amp;")
             .replace('<', "&lt;")
             .replace('>', "&gt;");
-        let option = if minimized {
-            format!("<string>{MINIMIZED}</string>")
-        } else {
-            String::new()
-        };
+        let options: String = options(minimized)
+            .iter()
+            .map(|option| format!("<string>{option}</string>"))
+            .collect();
         let text = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>{LABEL}</string>
-  <key>ProgramArguments</key><array><string>{program}</string>{option}</array>
+  <key>ProgramArguments</key><array><string>{program}</string>{options}</array>
   <key>RunAtLoad</key><true/>
 </dict>
 </plist>
@@ -162,7 +169,7 @@ mod os {
     };
     use windows::core::{PCWSTR, w};
 
-    use super::MINIMIZED;
+    use super::options;
 
     const KEY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
     const NAME: PCWSTR = w!("HexaWall");
@@ -177,9 +184,9 @@ mod os {
         let mut command = std::ffi::OsString::from("\"");
         command.push(program);
         command.push("\"");
-        if minimized {
+        for option in options(minimized) {
             command.push(" ");
-            command.push(MINIMIZED);
+            command.push(option);
         }
         let text: Vec<u16> = command.encode_wide().chain([0]).collect();
         let size = size_of_val(text.as_slice()) as u32;
@@ -241,7 +248,7 @@ mod tests {
         set_autostart(home.path(), true, true).unwrap();
         assert!(is_autostart(home.path()));
         let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains("\" --minimized\n"), "{text}");
+        assert!(text.contains("\" --autostart --minimized\n"), "{text}");
         std::fs::write(&file, format!("{text}Hidden=true\n")).unwrap();
         assert!(!is_autostart(home.path()));
         set_autostart(home.path(), false, true).unwrap();
@@ -257,8 +264,11 @@ mod tests {
                 .unwrap()
                 .to_owned()
         };
-        assert_eq!(line("/opt/Hexa Wall/app"), r#"Exec="/opt/Hexa Wall/app""#);
-        assert_eq!(line(r#"/a"$b%c"#), r#"Exec="/a\\"\\$b%%c""#);
+        assert_eq!(
+            line("/opt/Hexa Wall/app"),
+            r#"Exec="/opt/Hexa Wall/app" --autostart"#
+        );
+        assert_eq!(line(r#"/a"$b%c"#), r#"Exec="/a\\"\\$b%%c" --autostart"#);
         assert!(os::entry(Path::new("/a\nExec=evil"), false).is_err());
     }
 }

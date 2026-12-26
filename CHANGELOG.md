@@ -3,6 +3,33 @@
 Changes that people using HexaWall will notice. The Indonesian version is in
 [CHANGELOG.id.md](CHANGELOG.id.md).
 
+## beta-0.2.0 - 2026-12-26
+
+### New
+
+- Real-time protection: new downloads, installed programs, and programs that start are checked right away. Malware is stopped and moved to quarantine, and you get a notification. Suspicious files are reported, or blocked too if you like
+- Tray icon: closing the window keeps HexaWall running, and it can start without a window. Quick scan, update check, and quit are in its menu
+- Health check: when the computer starts HexaWall, it runs a quick scan and shows the result as a desktop notification
+- New versions are looked for at the start and every six hours, with an alert when there is one. They can also be installed automatically
+- Every action shows that it is running and tells you how it ended
+- About page
+- Starting HexaWall again opens the running window instead of a second copy
+
+### Changed
+
+- Crypto miners, password stealers, and remote control implants now count as malicious instead of suspicious
+- Files you restore from quarantine are left alone by real-time protection
+
+### Fixed
+
+- The update check and downloads failed as soon as one request got lost. They are now tried again for up to 25 seconds, with a clear message if GitHub cannot be reached
+
+### Known limits
+
+- Real-time protection has no driver yet. It reacts moments after a file is written or a program starts, and cannot hold a program back before that
+- Programs installed with administrator rights can be reported, but not moved to quarantine
+- On Linux with Wayland, windows cannot be minimized to the tray icon, only closed to it
+
 ## beta-0.1.0 - 2026-12-26
 
 ### New

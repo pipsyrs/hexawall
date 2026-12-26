@@ -256,7 +256,7 @@ fn to_wire(paths: &[PathBuf]) -> Vec<WirePath> {
 }
 
 /// Drops roots already covered by another root, so no file is scanned twice.
-fn without_nested(roots: &[PathBuf]) -> Vec<PathBuf> {
+pub fn without_nested(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut sorted = roots.to_vec();
     sorted.sort();
     sorted.dedup();
@@ -341,6 +341,48 @@ impl Lane<'_> {
             let _ = self.messages.send(Message::Sandbox(sandboxed));
             worker
         }))
+    }
+}
+
+/// Scans single files as they turn up, keeping one worker ready in between.
+pub struct FileScanner {
+    options: ScanOptions,
+    worker: Option<Worker>,
+}
+
+impl FileScanner {
+    pub fn new(worker: PathBuf) -> Self {
+        Self {
+            options: ScanOptions::new(worker, Vec::new()),
+            worker: None,
+        }
+    }
+
+    /// Returns `None` when `cancel` was set meanwhile.
+    pub fn scan(
+        &mut self,
+        path: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<Option<FileReport>, ScanError> {
+        let stop = Stop {
+            user: cancel,
+            internal: AtomicBool::new(false),
+        };
+        let (messages, _unused) = channel();
+        let mut lane = Lane {
+            options: &self.options,
+            stop: &stop,
+            messages,
+            worker: self.worker.take(),
+        };
+        let result = lane.scan_file(path);
+        self.worker = lane.worker.take();
+        result
+    }
+
+    /// Frees the memory of the worker until the next file.
+    pub fn rest(&mut self) {
+        self.worker = None;
     }
 }
 

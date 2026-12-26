@@ -1,14 +1,24 @@
 import * as api from "./api.ts";
 import { accentTokens } from "./color.ts";
 import { dictionaries } from "./i18n/index.ts";
+import { type Toast, toasts } from "./toasts.svelte.ts";
 
-export type Screen = "scan" | "results" | "quarantine" | "cleanup" | "protect" | "settings";
+export type Screen =
+  | "scan"
+  | "results"
+  | "quarantine"
+  | "cleanup"
+  | "protect"
+  | "settings"
+  | "about";
 
 export type ThreatRow = api.Threat & {
   moving?: boolean;
   /** Its item in quarantine, once moved. */
   item?: string | null;
-  problem?: api.AppError;
+  /** Running programs that real-time protection ended. */
+  stopped?: number;
+  problem?: api.AppError | null;
 };
 
 /** Matches the defaults in settings.rs. */
@@ -22,6 +32,12 @@ export const DEFAULT_SETTINGS: api.Settings = {
   checkUpdates: true,
   launchAtLogin: false,
   startMinimized: true,
+  scanAtLogin: true,
+  closeToTray: true,
+  minimizeToTray: false,
+  realtime: true,
+  blockSuspicious: false,
+  installUpdates: false,
 };
 
 const LIST_LIMIT = 1000;
@@ -29,9 +45,18 @@ const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 class AppState {
   screen = $state<Screen>("scan");
-  info = $state<api.AppInfo>({ version: "", canSelfUpdate: false, maxJobs: 1 });
+  info = $state<api.AppInfo>({
+    version: "",
+    canSelfUpdate: false,
+    maxJobs: 1,
+    canMinimizeToTray: true,
+    homepage: "",
+    system: "",
+  });
   settings = $state.raw<api.Settings>(DEFAULT_SETTINGS);
-  error = $state<api.AppError | null>(null);
+  /** The settings that are really in effect. */
+  private saved = DEFAULT_SETTINGS;
+  private saving: Promise<unknown> = Promise.resolve();
 
   phase = $state<"idle" | "running" | "done">("idle");
   stopping = $state(false);
@@ -46,15 +71,26 @@ class AppState {
   threats = $state<ThreatRow[]>([]);
   unchecked = $state<api.Unchecked[]>([]);
 
+  /** What real-time protection found, newest first. A new scan does not replace it. */
+  guarded = $state<ThreatRow[]>([]);
+  guardActive = $state(false);
+  guardTrouble = $state<string | null>(null);
+
   quarantine = $state<api.QuarantineList>({ items: [], damaged: 0 });
 
   update = $state<api.UpdateInfo | null>(null);
-  updatePhase = $state<"idle" | "checking" | "current" | "installing">("idle");
+  updatePhase = $state<"idle" | "checking" | "installing">("idle");
   updatePercent = $state<number | null>(null);
+  /** Whether the dialog about the update is open. */
+  askingUpdate = $state(false);
+  private installAfterScan = false;
 
   private systemDark = $state(systemDark.matches);
 
   movedThreats = $derived(this.threats.filter((threat) => threat.item).length);
+  openThreats = $derived(
+    [...this.threats, ...this.guarded].filter((threat) => !threat.item).length,
+  );
 
   t = $derived(dictionaries[this.settings.language]);
   theme = $derived<"light" | "dark">(
@@ -85,25 +121,72 @@ class AppState {
   }
 
   async start() {
-    let openPaths: api.WirePath[] = [];
+    // Listening comes first, so that nothing is lost between the answer and now.
+    await Promise.all([
+      api.onOpenPaths((paths) => {
+        if (paths.length > 0) void this.scan({ kind: "custom", paths });
+      }),
+      api.onGuard((message) => this.hearGuard(message)),
+      api.onUpdateFound((update) => this.offerUpdate(update)),
+      api.onTray("scan", () => void this.scan({ kind: "quick" })),
+      api.onTray("update", () => void this.checkUpdate()),
+    ]);
     try {
-      const { info, settings, lastScan, ...rest } = await api.startup();
-      openPaths = rest.openPaths;
-      this.info = info;
-      this.settings = settings;
-      this.lastScan = lastScan;
+      const start = await api.startup();
+      this.info = start.info;
+      this.settings = this.saved = start.settings;
+      this.lastScan = start.lastScan;
+      this.guardActive = start.guard.active;
+      this.guardTrouble = start.guard.trouble;
+      this.addGuarded(start.guard.rows);
+      if (start.updated) this.tell(this.t.updated(start.info.version));
+      if (start.update) this.offerUpdate(start.update);
+      if (start.openPaths.length > 0) {
+        void this.scan({ kind: "custom", paths: start.openPaths });
+      } else if (start.scanNow) {
+        void this.scan({ kind: "quick" }, true);
+      } else if (start.quickScan) {
+        void this.scan({ kind: "quick" });
+      }
+      if (start.checkUpdate) void this.checkUpdate();
     } catch (error) {
       this.fail(error);
     }
-    if (this.settings.checkUpdates) void this.checkUpdate(true);
-    await api.onFilesDropped((paths) => {
-      if (this.phase !== "running" && paths.length > 0) void this.scan({ kind: "custom", paths });
-    });
-    if (openPaths.length > 0) void this.scan({ kind: "custom", paths: openPaths });
+  }
+
+  tell(text: string, more: Partial<Omit<Toast, "id" | "text">> = {}) {
+    toasts.show({ kind: "success", text, ...more });
   }
 
   fail(error: unknown) {
-    this.error = api.toAppError(error);
+    const { code, detail } = api.toAppError(error);
+    this.tell(this.t.errors[code] ?? this.t.errors.unknown ?? code, { kind: "error", detail });
+  }
+
+  private hearGuard(message: api.GuardMessage) {
+    if (message.type === "state") {
+      this.guardActive = message.active;
+      this.guardTrouble = null;
+    } else if (message.type === "trouble") {
+      this.guardTrouble = message.detail;
+      this.tell(this.t.guardTrouble, { kind: "error", detail: message.detail });
+    } else {
+      this.addGuarded(message.rows);
+      const blocked = message.rows.filter((row) => row.item).length;
+      const open = message.rows.length - blocked;
+      const action = { label: this.t.seeResults, run: () => void (this.screen = "results") };
+      if (blocked > 0) this.tell(this.t.guardBlocked(blocked, this.number(blocked)), { action });
+      if (open > 0) {
+        this.tell(this.t.guardFound(open, this.number(open)), { kind: "error", action });
+      }
+      void this.loadQuarantine();
+    }
+  }
+
+  private addGuarded(rows: api.GuardRow[]) {
+    const known = new Set(this.guarded.map((row) => row.id));
+    const added = rows.filter((row) => !known.has(row.id)).reverse();
+    this.guarded = [...added, ...this.guarded].slice(0, LIST_LIMIT);
   }
 
   applyTheme() {
@@ -116,15 +199,19 @@ class AppState {
     }
   }
 
+  /** Saves one change after the other, because a later one contains the earlier. */
   async change(changes: Partial<api.Settings>) {
-    const previous = this.settings;
-    const wanted = { ...previous, ...changes };
+    const wanted = { ...this.settings, ...changes };
     this.settings = wanted;
+    const save = this.saving.then(() => api.saveSettings(wanted));
+    this.saving = save.catch(() => {});
     try {
-      await api.saveSettings(wanted);
+      this.saved = await save;
+      if (this.settings === wanted) this.settings = this.saved;
+      this.tell(this.t.settingsSaved);
     } catch (error) {
       // Show what is really in effect, unless there is a newer change.
-      if (this.settings === wanted) this.settings = previous;
+      if (this.settings === wanted) this.settings = this.saved;
       this.fail(error);
     }
   }
@@ -150,9 +237,11 @@ class AppState {
     }
   }
 
-  async scan(target: api.ScanTarget) {
-    if (this.phase === "running") return;
-    this.error = null;
+  async scan(target: api.ScanTarget, atLogin = false) {
+    if (this.phase === "running") {
+      this.fail({ code: "scan_running", detail: "" });
+      return;
+    }
     this.screen = "scan";
     this.phase = "running";
     this.stopping = false;
@@ -161,12 +250,25 @@ class AppState {
     this.threats = [];
     this.unchecked = [];
     try {
-      this.lastScan = await api.startScan(target, (update) => this.receive(update));
+      this.lastScan = await api.startScan(target, atLogin, (update) => this.receive(update));
       this.hasResults = true;
       this.phase = "done";
+      this.tellResult(this.lastScan);
     } catch (error) {
       this.phase = "idle";
       this.fail(error);
+    }
+    if (this.installAfterScan && this.settings.installUpdates) void this.installUpdate();
+  }
+
+  private tellResult({ threats, cancelled }: api.ScanRecord) {
+    if (threats > 0) {
+      this.tell(this.t.doneThreats(threats, this.number(threats)), {
+        kind: "error",
+        action: { label: this.t.seeResults, run: () => void (this.screen = "results") },
+      });
+    } else {
+      this.tell(cancelled ? this.t.doneStopped : this.t.doneClean);
     }
   }
 
@@ -182,7 +284,12 @@ class AppState {
 
   async stopScan() {
     this.stopping = true;
-    await api.cancelScan();
+    try {
+      await api.cancelScan();
+    } catch (error) {
+      this.stopping = false;
+      this.fail(error);
+    }
   }
 
   /** Each file reports its own problem, so one failure does not hide the others. */
@@ -197,19 +304,27 @@ class AppState {
       const results = new Map(outcomes.map((outcome) => [outcome.id, outcome]));
       for (const threat of chosen) {
         threat.item = results.get(threat.id)?.item;
-        threat.problem = results.get(threat.id)?.error ?? undefined;
+        threat.problem = results.get(threat.id)?.error;
       }
+      const moved = chosen.filter((threat) => threat.item).length;
+      const failed = chosen.length - moved;
+      if (moved > 0) this.tell(this.t.movedNow(moved, this.number(moved)));
+      if (failed > 0) this.tell(this.t.notMoved(failed, this.number(failed)), { kind: "error" });
     } catch (error) {
       this.fail(error);
     }
     for (const threat of chosen) threat.moving = false;
   }
 
-  /** A restored file can run again, so the results must not call it locked away. */
+  /**
+   * A restored file can run again, so the results must not call it locked away. Real-time protection
+   * lets it be from now on, so there it is settled.
+   */
   markRestored(id: string) {
     for (const threat of this.threats) {
       if (threat.item === id) threat.item = null;
     }
+    this.guarded = this.guarded.filter((threat) => threat.item !== id);
   }
 
   async loadQuarantine() {
@@ -220,24 +335,39 @@ class AppState {
     }
   }
 
-  /** A check that the user did not ask for stays silent when it fails. */
-  async checkUpdate(silent = false) {
+  /** The app checks by itself as well, and then calls `offerUpdate`. */
+  async checkUpdate() {
+    if (this.updatePhase !== "idle") return;
     this.updatePhase = "checking";
     try {
       this.update = await api.checkUpdate();
-      this.updatePhase = this.update ? "idle" : "current";
+      this.askingUpdate = this.update !== null;
+      if (!this.update) this.tell(this.t.upToDate);
     } catch (error) {
-      this.updatePhase = "idle";
-      if (!silent) this.fail(error);
+      this.fail(error);
     }
+    this.updatePhase = "idle";
+  }
+
+  private offerUpdate(update: api.UpdateInfo) {
+    // The one that is being installed must not change under the user.
+    if (this.updatePhase === "installing") return;
+    this.update = update;
+    this.askingUpdate = true;
+    if (this.settings.installUpdates && this.info.canSelfUpdate) void this.installUpdate();
   }
 
   async installUpdate() {
+    if (this.updatePhase === "installing") return;
+    this.installAfterScan = this.phase === "running";
+    if (this.installAfterScan) return;
     this.updatePhase = "installing";
     this.updatePercent = null;
     try {
       await api.installUpdate((percent) => (this.updatePercent = percent));
     } catch (error) {
+      // The dialog would cover the message.
+      this.askingUpdate = false;
       this.fail(error);
     }
     this.updatePhase = "idle";

@@ -28,14 +28,14 @@ impl Setup {
         finding(&path, content)
     }
 
-    /// Everything in the vault except the lock file.
+    /// Everything in the vault except the lock file and the list of restored content.
     fn vault_files(&self) -> Vec<PathBuf> {
         let Ok(entries) = fs::read_dir(self.dir.path().join("vault")) else {
             return Vec::new();
         };
         entries
             .map(|e| e.unwrap().path())
-            .filter(|p| !p.ends_with("lock"))
+            .filter(|p| !p.ends_with("lock") && !p.ends_with("allowed.json"))
             .collect()
     }
 
@@ -260,4 +260,20 @@ mod unix {
             assert!(matches!(result, Err(Error::Protected)), "{path:?}");
         }
     }
+}
+
+#[test]
+fn restored_content_is_allowed_until_it_is_quarantined_again() {
+    let setup = Setup::new();
+    let found = setup.file("a", b"content");
+    let hash = found.sha256.clone().unwrap();
+    let item = setup.vault.quarantine(&found).unwrap();
+    assert!(!setup.vault.is_allowed(&hash));
+
+    setup.vault.restore(item.id, None).unwrap();
+    assert!(setup.vault.is_allowed(&hash));
+    assert!(!setup.vault.is_allowed("other"));
+
+    setup.vault.quarantine(&found).unwrap();
+    assert!(!setup.vault.is_allowed(&hash));
 }

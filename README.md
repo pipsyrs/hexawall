@@ -15,13 +15,16 @@ A free and open source malware scanner for Linux, Windows, and macOS, written in
 - Quarantine: detected files are locked away so they cannot run, and can be restored or permanently deleted
 - Cleanup of temporary files, caches, and the trash
 - Protected files: lock important folders so that other programs cannot change or delete them
-- Runs when the computer starts, minimized if you like
+- Real-time protection: checks new files and starting programs right away, stops malware, and moves it to quarantine
+- Runs when the computer starts, as a tray icon if you like, and reports the health of the computer as a desktop notification
 - Reads files in a separate process with limited rights
 - Light and dark themes, a color of your choice, text size, and a list of places to skip
 - English (default) and Indonesian
-- Updates from inside the app, with a [changelog](CHANGELOG.md)
+- Updates from inside the app, with an alert for new versions and a [changelog](CHANGELOG.md)
 
-Not available yet: scheduled scans, signature updates, and real-time protection. See the [roadmap](#roadmap).
+Real-time protection works without a driver: it reacts moments after a file is written or a program starts, but cannot hold a program back before that, as Microsoft Defender can. Programs installed with administrator rights are reported, but cannot be moved to quarantine.
+
+Not available yet: scheduled scans and signature updates. See the [roadmap](#roadmap).
 
 ## Install
 
@@ -80,14 +83,14 @@ make scan DIR=~/Downloads  # scan in the terminal
 make check                 # format, lint, and all tests
 ```
 
-Everything runs from the project folder, without installing the app. Run `make` for the full list.
+Everything runs from the project folder, without installing the app. Only one copy runs at a time, so quit an installed HexaWall from its tray icon first. Run `make` for the full list.
 
 ## Roadmap
 
 1. **Phase 0:** foundation and CLI (done)
-2. **Phase 1:** desktop app and quarantine (available), scheduled scans, and signature updates
-3. **Phase 2:** real-time protection on Linux
-4. **Phase 3:** monitoring of new files on Windows and macOS
+2. **Phase 1:** desktop app, quarantine, and real-time protection (available), scheduled scans, and signature updates
+3. **Phase 2:** blocking programs before they run on Linux, with a system service
+4. **Phase 3:** the same on Windows and macOS, which needs signed drivers
 
 ## License
 

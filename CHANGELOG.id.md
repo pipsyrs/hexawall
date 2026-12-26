@@ -3,6 +3,33 @@
 Perubahan yang terasa oleh pengguna HexaWall. Versi bahasa Inggris ada di
 [CHANGELOG.md](CHANGELOG.md).
 
+## beta-0.2.0 - 2026-12-26
+
+### Baru
+
+- Proteksi real-time: unduhan baru, program yang dipasang, dan program yang dijalankan langsung diperiksa. Malware dihentikan lalu dikarantina, dan Anda mendapat notifikasi. File mencurigakan dilaporkan, atau ikut diblokir jika Anda mau
+- Ikon tray: menutup jendela tidak menghentikan HexaWall, dan aplikasi bisa mulai tanpa jendela. Pindai cepat, periksa pembaruan, dan keluar ada di menunya
+- Pemeriksaan kesehatan: saat komputer menyala dan menjalankan HexaWall, pindai cepat berjalan dan hasilnya muncul sebagai notifikasi desktop
+- Versi baru dicari saat aplikasi dibuka dan setiap enam jam, dengan pemberitahuan jika ada. Pemasangannya juga bisa otomatis
+- Setiap tindakan menampilkan bahwa prosesnya berjalan dan memberi tahu hasilnya
+- Halaman Tentang
+- Menjalankan HexaWall lagi akan membuka jendela yang sudah ada, bukan salinan kedua
+
+### Berubah
+
+- Penambang kripto, pencuri kata sandi, dan alat kendali jarak jauh kini dianggap berbahaya, bukan lagi mencurigakan
+- File yang Anda pulihkan dari karantina dibiarkan oleh proteksi real-time
+
+### Diperbaiki
+
+- Pemeriksaan dan unduhan pembaruan gagal begitu satu permintaan hilang. Sekarang dicoba lagi sampai 25 detik, dengan pesan yang jelas jika GitHub tidak bisa dihubungi
+
+### Batasan
+
+- Proteksi real-time belum memakai driver. Reaksinya sesaat setelah file ditulis atau program dijalankan, jadi tidak bisa menahan program sebelum itu
+- Program yang dipasang dengan hak administrator bisa dilaporkan, tetapi tidak bisa dikarantina
+- Di Linux dengan Wayland, jendela tidak bisa diperkecil ke ikon tray, hanya bisa ditutup ke sana
+
 ## beta-0.1.0 - 2026-12-26
 
 ### Baru

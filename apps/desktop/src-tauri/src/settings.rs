@@ -42,8 +42,16 @@ pub struct Settings {
     pub check_updates: bool,
     /// The system keeps the truth, which `SettingsState::load` reads.
     pub launch_at_login: bool,
-    /// Applies when the system starts the app, not when the user opens it.
+    /// Starts as a tray icon when the system starts the app, not when the user opens it.
     pub start_minimized: bool,
+    /// Scans and reports the health of the computer when the system starts the app.
+    pub scan_at_login: bool,
+    pub close_to_tray: bool,
+    pub minimize_to_tray: bool,
+    pub realtime: bool,
+    /// Real-time protection also locks away what only looks dangerous.
+    pub block_suspicious: bool,
+    pub install_updates: bool,
 }
 
 impl Default for Settings {
@@ -58,6 +66,12 @@ impl Default for Settings {
             check_updates: true,
             launch_at_login: false,
             start_minimized: true,
+            scan_at_login: true,
+            close_to_tray: true,
+            minimize_to_tray: false,
+            realtime: true,
+            block_suspicious: false,
+            install_updates: false,
         }
     }
 }
@@ -91,6 +105,12 @@ impl Settings {
             .collect()
     }
 
+    /// Whether real-time protection has to start over to follow `self`.
+    pub fn changes_protection(&self, before: &Self) -> bool {
+        let relevant = |s: &Self| (s.realtime, s.block_suspicious, s.exclusions.clone());
+        relevant(self) != relevant(before)
+    }
+
     /// Lets the title bar follow the chosen theme.
     pub fn apply_to_windows(&self, app: &AppHandle) {
         let theme = match self.theme {
@@ -113,10 +133,17 @@ impl SettingsState {
             .and_then(|path| store::load::<Settings>(&path))
             .unwrap_or_default();
         let mut settings = settings.normalized();
-        settings.launch_at_login = app
-            .path()
-            .home_dir()
-            .is_ok_and(|home| platform::is_autostart(&home));
+        let home = app.path().home_dir().ok();
+        settings.launch_at_login = home.as_deref().is_some_and(platform::is_autostart);
+        // Older versions wrote other options. A build from source must not take the
+        // place of the installed app, though.
+        if let Some(home) = home
+            && settings.launch_at_login
+            && !cfg!(debug_assertions)
+            && let Err(e) = platform::set_autostart(&home, true, settings.start_minimized)
+        {
+            eprintln!("hexawall-desktop: could not renew the autostart entry: {e}");
+        }
         Self(Mutex::new(settings))
     }
 
@@ -170,6 +197,26 @@ mod tests {
             serde_json::from_str(r#"{"language":"id","maxFileSizeMb":50}"#).unwrap();
         assert_eq!(settings.language, Language::Id);
         assert_eq!(settings.accent, Settings::default().accent);
+    }
+
+    #[test]
+    fn only_some_settings_restart_the_protection() {
+        let before = Settings::default();
+        let theme = Settings {
+            theme: ThemeChoice::Dark,
+            ..before.clone()
+        };
+        assert!(!theme.changes_protection(&before));
+        let off = Settings {
+            realtime: false,
+            ..before.clone()
+        };
+        assert!(off.changes_protection(&before));
+        let skipping = Settings {
+            exclusions: vec![WirePath::Text("/a".into())],
+            ..before.clone()
+        };
+        assert!(skipping.changes_protection(&before));
     }
 
     #[test]

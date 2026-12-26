@@ -3,6 +3,7 @@
   import { SvelteSet } from "svelte/reactivity";
 
   import { type Cleaned, cleanJunk, findJunk, type Junk, type JunkCategory } from "../lib/api.ts";
+  import Spinner from "../lib/Spinner.svelte";
   import { app } from "../lib/state.svelte.ts";
 
   const t = $derived(app.t);
@@ -38,6 +39,10 @@
     phase = "cleaning";
     try {
       cleaned = await cleanJunk(selected.map((item) => item.category));
+      app.tell(t.junkCleaned(app.fileSize(cleaned.removed.bytes)));
+      if (cleaned.failed > 0) {
+        app.tell(t.junkFailed(cleaned.failed, app.number(cleaned.failed)), { kind: "info" });
+      }
     } catch (error) {
       app.fail(error);
     }
@@ -55,9 +60,9 @@
 
   <div aria-live="polite">
     {#if phase === "looking"}
-      <p>{t.junkLooking}</p>
+      <p><Spinner />{t.junkLooking}</p>
     {:else if phase === "cleaning"}
-      <p>{t.junkCleaning}</p>
+      <p><Spinner />{t.junkCleaning}</p>
     {:else}
       {#if cleaned}
         <p>{t.junkCleaned(app.fileSize(cleaned.removed.bytes))}</p>

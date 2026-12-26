@@ -1,5 +1,6 @@
-// Typical traces of attacks. A match is a reason to look closer, not proof, so
-// none of these rules is marked with high confidence.
+// Typical traces of attacks. A match is a reason to look closer, not proof.
+// Only rules that name a known tool inside a program have high confidence,
+// since real-time protection stops and locks away what they find.
 
 private rule Is_Program
 {
@@ -101,6 +102,7 @@ rule Crypto_Miner
 {
     meta:
         description = "Program that uses this computer to mine cryptocurrency"
+        confidence = "high"
 
     strings:
         $pool1 = "stratum+tcp://" ascii wide
@@ -134,6 +136,7 @@ rule Password_Stealer
 {
     meta:
         description = "Contains a known tool that steals passwords"
+        confidence = "high"
 
     strings:
         $a = "sekurlsa::logonpasswords" ascii wide nocase
@@ -152,6 +155,7 @@ rule Remote_Control_Implant
 {
     meta:
         description = "Contains a known tool for controlling computers from afar"
+        confidence = "high"
 
     strings:
         $loader = "ReflectiveLoader" ascii

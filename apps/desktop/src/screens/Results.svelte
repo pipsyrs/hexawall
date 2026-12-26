@@ -2,17 +2,16 @@
   import type { IssueKind, Unchecked } from "../lib/api.ts";
   import FileEntry from "../lib/FileEntry.svelte";
   import { displayPath, revealHidden } from "../lib/path.ts";
-  import { app } from "../lib/state.svelte.ts";
+  import Spinner from "../lib/Spinner.svelte";
+  import { app, type ThreatRow } from "../lib/state.svelte.ts";
 
   const SHOWN_PER_GROUP = 50;
 
   const t = $derived(app.t);
-  const threats = $derived(
-    [...app.threats].sort(
-      (a, b) => Number(b.verdict === "malicious") - Number(a.verdict === "malicious"),
-    ),
-  );
-  const open = $derived(threats.filter((threat) => !threat.item));
+  const byDanger = (rows: ThreatRow[]) =>
+    [...rows].sort((a, b) => Number(b.verdict === "malicious") - Number(a.verdict === "malicious"));
+  const threats = $derived(byDanger(app.threats));
+  const open = $derived([...threats, ...app.guarded].filter((threat) => !threat.item));
   const groups = $derived.by(() => {
     const map = new Map<IssueKind, Unchecked[]>();
     for (const item of app.unchecked) {
@@ -22,58 +21,76 @@
   });
 </script>
 
+{#snippet list(rows: ThreatRow[])}
+  <ul class="threats">
+    {#each rows as threat (threat.id)}
+      <FileEntry path={threat.path} verdict={threat.verdict} detections={threat.detections}>
+        {#if threat.stopped}
+          <p class="line">{t.guardStopped}</p>
+        {/if}
+        {#if threat.item}
+          <p class="muted">{t.inQuarantine}</p>
+        {:else}
+          {#if threat.problem}
+            <p class="line problem">
+              {t.errors[threat.problem.code] ?? t.errors.unknown}
+              {threat.problem.detail}
+            </p>
+          {/if}
+          <button
+            class="button"
+            disabled={threat.moving}
+            onclick={() => app.moveToQuarantine([threat])}
+          >
+            {#if threat.moving}<Spinner />{t.movingToQuarantine}{:else}{t.moveToQuarantine}{/if}
+          </button>
+        {/if}
+      </FileEntry>
+    {/each}
+  </ul>
+{/snippet}
+
 <div class="screen">
   <h1>{t.resultsTitle}</h1>
 
-  {#if threats.length > 0}
-    {#if open.length > 0}
-      <p>{t.resultsAdvice}</p>
-      {#if threats.length > 1}
-        <div>
-          <button
-            class="button primary"
-            disabled={open.some((threat) => threat.moving)}
-            onclick={() => app.moveToQuarantine(open)}
-          >
-            {t.quarantineAll}
-          </button>
-        </div>
-      {/if}
-    {:else}
-      <p role="status">{t.resultsAllMoved}</p>
+  {#if open.length > 0}
+    <p>{t.resultsAdvice}</p>
+    {#if open.length > 1}
       <div>
-        <button class="button" onclick={() => (app.screen = "quarantine")}>
-          {t.openQuarantine}
+        <button
+          class="button primary"
+          disabled={open.some((threat) => threat.moving)}
+          onclick={() => app.moveToQuarantine(open)}
+        >
+          {#if open.some((threat) => threat.moving)}<Spinner />{/if}{t.quarantineAll}
         </button>
       </div>
     {/if}
-    <ul class="threats">
-      {#each threats as threat (threat.id)}
-        <FileEntry path={threat.path} verdict={threat.verdict} detections={threat.detections}>
-          {#if threat.item}
-            <p class="muted">{t.inQuarantine}</p>
-          {:else}
-            {#if threat.problem}
-              <p class="problem" role="alert">
-                {t.errors[threat.problem.code] ?? t.errors.unknown}
-                {threat.problem.detail}
-              </p>
-            {/if}
-            <button
-              class="button"
-              disabled={threat.moving}
-              onclick={() => app.moveToQuarantine([threat])}
-            >
-              {threat.moving ? t.movingToQuarantine : t.moveToQuarantine}
-            </button>
-          {/if}
-        </FileEntry>
-      {/each}
-    </ul>
-    {#if app.lastScan && app.lastScan.threats > threats.length}
-      <p class="muted">{t.listShortened(app.number(threats.length))}</p>
-    {/if}
-  {:else}
+  {:else if threats.length + app.guarded.length > 0}
+    <p role="status">{t.resultsAllMoved}</p>
+    <div>
+      <button class="button" onclick={() => (app.screen = "quarantine")}>
+        {t.openQuarantine}
+      </button>
+    </div>
+  {/if}
+
+  {#if app.guarded.length > 0}
+    <section>
+      <h2>{t.guardTitle}</h2>
+      {@render list(app.guarded)}
+    </section>
+  {/if}
+
+  {#if threats.length > 0}
+    <section>
+      {#if app.guarded.length > 0}<h2>{t.scanTitle}</h2>{/if}
+      {@render list(threats)}
+      {#if app.lastScan && app.lastScan.threats > threats.length}
+        <p class="muted">{t.listShortened(app.number(threats.length))}</p>
+      {/if}
+    </section>
+  {:else if app.hasResults || app.guarded.length === 0}
     <p class="muted">{app.hasResults ? t.resultsNone : t.resultsEmpty}</p>
   {/if}
 
@@ -109,8 +126,11 @@
     gap: 1.5rem;
   }
 
-  .problem {
+  .line {
     flex-basis: 100%;
+  }
+
+  .problem {
     color: var(--danger);
   }
 
@@ -122,7 +142,7 @@
   section {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 1rem;
   }
 
   summary {
