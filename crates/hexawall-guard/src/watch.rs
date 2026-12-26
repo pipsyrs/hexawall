@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -108,7 +108,15 @@ impl Watcher {
         let missed = self.missed.swap(false, Ordering::Relaxed);
         let existing: Vec<_> = self.folders.iter().filter_map(|f| resolve(f)).collect();
         let existing = without_nested(&existing);
-        self.watched.retain(|folder, _| existing.contains(folder));
+        // The system drops a watch by itself when its folder is deleted.
+        let active: Option<HashSet<PathBuf>> = self
+            .watcher
+            .watched_paths()
+            .ok()
+            .map(|paths| paths.into_iter().map(|watched| watched.path).collect());
+        self.watched.retain(|folder, _| {
+            existing.contains(folder) && active.as_ref().is_none_or(|paths| paths.contains(folder))
+        });
         for folder in existing {
             let Some(identity) = identity(&folder) else {
                 continue;
@@ -147,7 +155,7 @@ fn resolve(folder: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(unix)]
-type Identity = (u64, u64);
+type Identity = (u64, u64, Option<std::time::SystemTime>);
 #[cfg(windows)]
 type Identity = std::time::SystemTime;
 
@@ -157,7 +165,8 @@ fn identity(folder: &Path) -> Option<Identity> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Some((metadata.dev(), metadata.ino()))
+        // Some file systems give a new folder the number of a deleted one.
+        Some((metadata.dev(), metadata.ino(), metadata.created().ok()))
     }
     #[cfg(windows)]
     metadata.created().ok()

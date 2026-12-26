@@ -222,11 +222,12 @@ mod tests {
     fn only_a_missing_connection_is_tried_again() {
         // The updater does the same before its first request.
         let _ = rustls::crypto::ring::default_provider().install_default();
-        // A closed port fails at once, just like a failed name lookup.
-        let unreachable = || async {
-            let url = "http://127.0.0.1:1/";
-            Err::<(), _>(Error::from(reqwest::get(url).await.unwrap_err()))
-        };
+        // Hangs up on everyone, which fails faster on Windows than a closed port.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        std::thread::spawn(move || server.incoming().for_each(drop));
+        let unreachable =
+            || async { Err::<(), _>(Error::from(reqwest::get(&url).await.unwrap_err())) };
         tauri::async_runtime::block_on(async {
             let mut attempts = 0;
             let result = persistently(Duration::from_secs(2), || {

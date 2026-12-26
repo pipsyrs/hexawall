@@ -108,13 +108,11 @@ impl Guard {
 
         let mut exclusions = options.exclusions;
         exclusions.push(options.vault.folder().to_owned());
+        // An empty path would be the start of every other one.
+        exclusions.retain(|path| path.is_absolute());
         // Watched folders are reported without links in their path.
-        exclusions.extend(
-            exclusions
-                .clone()
-                .iter()
-                .filter_map(|path| path.canonicalize().ok()),
-        );
+        let resolved: Vec<_> = exclusions.iter().filter_map(|path| resolve(path)).collect();
+        exclusions.extend(resolved);
         let checker = Checker {
             scanner: FileScanner::new(options.worker),
             exclusions,
@@ -158,6 +156,14 @@ impl Drop for Guard {
             let _ = thread.join();
         }
     }
+}
+
+/// `path` without links, also if its last parts do not exist yet.
+fn resolve(path: &Path) -> Option<PathBuf> {
+    path.ancestors().find_map(|parent| {
+        let rest = path.strip_prefix(parent).ok()?;
+        Some(parent.canonicalize().ok()?.join(rest))
+    })
 }
 
 type OnEvent = Arc<dyn Fn(GuardEvent) + Send + Sync>;
@@ -317,5 +323,21 @@ impl Checker {
         if is_new || caught.item.is_some() {
             (self.on_event)(GuardEvent::Caught(Box::new(caught)));
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_are_resolved_before_the_rest_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().canonicalize().unwrap().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(resolve(&link.join("a/b")), Some(real.join("a/b")));
+        assert_eq!(resolve(&link), Some(real));
     }
 }

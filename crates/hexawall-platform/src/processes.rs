@@ -30,7 +30,8 @@ impl Processes {
         let mut started = Vec::new();
         let mut known = HashMap::with_capacity(self.known.len());
         for (pid, process) in self.system.processes() {
-            let Some(program) = process.exe() else {
+            // Windows gives an empty path for programs that may not be inspected.
+            let Some(program) = process.exe().filter(|path| path.is_absolute()) else {
                 continue;
             };
             let entry = match self.known.remove(pid) {
@@ -98,7 +99,9 @@ mod tests {
     #[test]
     fn running_programs_include_this_test() {
         let this = std::env::current_exe().unwrap().canonicalize().unwrap();
-        let found = running_programs()
+        let programs = running_programs();
+        assert!(programs.iter().all(|path| path.is_absolute()));
+        let found = programs
             .iter()
             .any(|path| path.canonicalize().is_ok_and(|path| path == this));
         assert!(found);
