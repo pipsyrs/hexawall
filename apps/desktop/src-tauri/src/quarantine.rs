@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use hexawall_core::WirePath;
@@ -9,8 +9,8 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, in_background};
 
-/// Threats of the last scan. The window names them by number, so it can only
-/// move files that a scan really reported.
+/// Threats of the last scan and of real-time protection. The window names them by number, so it can only
+/// move files that were really reported.
 #[derive(Default)]
 pub struct Findings(Mutex<Numbered>);
 
@@ -19,6 +19,8 @@ struct Numbered {
     /// Never reused, so a late request cannot hit a finding of a newer scan.
     next: u64,
     items: BTreeMap<u64, Finding>,
+    /// From real-time protection, so a new scan does not replace them.
+    kept: BTreeSet<u64>,
 }
 
 impl Findings {
@@ -26,8 +28,23 @@ impl Findings {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Forgets the last scan.
     pub fn clear(&self) {
-        self.lock().items.clear();
+        let Numbered { items, kept, .. } = &mut *self.lock();
+        items.retain(|id, _| kept.contains(id));
+    }
+
+    /// Like `add`, but stays until `forget`.
+    pub fn keep(&self, finding: Finding) -> u64 {
+        let id = self.add(finding);
+        self.lock().kept.insert(id);
+        id
+    }
+
+    pub fn forget(&self, id: u64) {
+        let mut findings = self.lock();
+        findings.items.remove(&id);
+        findings.kept.remove(&id);
     }
 
     pub fn add(&self, finding: Finding) -> u64 {
@@ -174,8 +191,15 @@ mod tests {
         let old = findings.add(finding.clone());
         assert!(findings.get(old).is_some());
         findings.clear();
-        let new = findings.add(finding);
+        let new = findings.add(finding.clone());
         assert_ne!(old, new);
         assert!(findings.get(old).is_none());
+
+        let kept = findings.keep(finding);
+        findings.clear();
+        assert!(findings.get(new).is_none());
+        assert!(findings.get(kept).is_some());
+        findings.forget(kept);
+        assert!(findings.get(kept).is_none());
     }
 }

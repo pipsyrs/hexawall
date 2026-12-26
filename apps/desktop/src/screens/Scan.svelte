@@ -1,6 +1,7 @@
 <script lang="ts">
   import Emblem from "../lib/Emblem.svelte";
   import { displayPath } from "../lib/path.ts";
+  import Spinner from "../lib/Spinner.svelte";
   import { app } from "../lib/state.svelte.ts";
 
   const t = $derived(app.t);
@@ -54,7 +55,7 @@
         </p>
         <div class="actions">
           <button class="button large" disabled={app.stopping} onclick={() => app.stopScan()}>
-            {app.stopping ? t.stopping : t.stopScan}
+            {#if app.stopping}<Spinner />{t.stopping}{:else}{t.stopScan}{/if}
           </button>
         </div>
       {:else if app.phase === "done" && last}
@@ -102,6 +103,20 @@
         <p class="hint muted">{t.dropHint}</p>
       {/if}
     </div>
+  </div>
+  <div class={["guard", { problem: !app.guardActive || app.guardTrouble !== null }]}>
+    <p role="status">
+      {#if app.guardTrouble !== null}
+        {t.guardTrouble}
+      {:else}
+        {app.guardActive ? t.guardOn : t.guardOff}
+      {/if}
+    </p>
+    {#if !app.settings.realtime}
+      <button class="button" onclick={() => app.change({ realtime: true })}>
+        {t.guardTurnOn}
+      </button>
+    {/if}
   </div>
   <p class="notice">{t.betaNotice}</p>
 </section>
@@ -168,6 +183,28 @@
 
   .hint {
     font-size: 0.8125rem;
+  }
+
+  .guard {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 2.5rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .guard p::before {
+    content: "";
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    margin-inline-end: 0.625rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .guard.problem p::before {
+    background: var(--danger);
   }
 
   .notice {

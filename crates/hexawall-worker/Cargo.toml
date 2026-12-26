@@ -16,6 +16,8 @@ hexawall-platform.workspace = true
 walkdir.workspace = true
 
 [dev-dependencies]
+hexawall-guard.workspace = true
+hexawall-quarantine.workspace = true
 hexawall-scanner.workspace = true
 tempfile.workspace = true
 zip.workspace = true

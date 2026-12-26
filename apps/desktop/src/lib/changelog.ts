@@ -28,3 +28,7 @@ export function parseChangelog(markdown: string): Release[] {
   }
   return releases;
 }
+
+/** Notes come from the release file, so they are read the same way and shown as plain text. */
+export const parseNotes = (notes: string | null) =>
+  parseChangelog(`## new\n${notes ?? ""}`)[0]?.groups ?? [];

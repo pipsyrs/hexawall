@@ -12,9 +12,10 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::AppError;
+use crate::guard::GuardState;
 use crate::quarantine::{Findings, findings};
 use crate::settings::{Settings, SettingsState};
-use crate::store;
+use crate::{notify, store, window};
 
 const LAST_SCAN_FILE: &str = "last-scan.json";
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -40,9 +41,24 @@ pub enum ScanKind {
 #[derive(Debug, Clone, Serialize)]
 pub struct Threat {
     id: u64,
-    path: WirePath,
+    pub path: WirePath,
     verdict: Verdict,
     detections: Vec<Detection>,
+}
+
+impl Threat {
+    pub fn new(id: u64, path: WirePath, verdict: Verdict, detections: Vec<Detection>) -> Self {
+        Self {
+            id,
+            path,
+            verdict,
+            detections,
+        }
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -74,10 +90,10 @@ pub struct ScanRecord {
     /// Milliseconds since 1970, as JavaScript expects.
     finished_at: u64,
     kind: ScanKind,
-    files: u64,
-    threats: u64,
-    unchecked: u64,
-    cancelled: bool,
+    pub files: u64,
+    pub threats: u64,
+    pub unchecked: u64,
+    pub cancelled: bool,
     isolated: bool,
     duration_ms: u64,
 }
@@ -139,10 +155,32 @@ pub async fn start_scan(
     state: State<'_, ScanState>,
     settings: State<'_, SettingsState>,
     target: ScanTarget,
+    at_login: bool,
     on_update: Channel<ScanUpdate>,
 ) -> Result<ScanRecord, AppError> {
     let (cancel, _running) = state.begin()?;
-    let settings = settings.get();
+    let result = scan_target(&app, cancel, settings.get(), target, on_update).await;
+    // The health check after signing in always reports, other scans only when
+    // the window cannot.
+    if at_login || !window::is_in_use(&app) {
+        match &result {
+            Ok(record) => {
+                let is_protected = app.state::<GuardState>().is_active();
+                notify::scan_done(&app, record, is_protected);
+            }
+            Err(_) => notify::scan_failed(&app),
+        }
+    }
+    result
+}
+
+async fn scan_target(
+    app: &AppHandle,
+    cancel: Arc<AtomicBool>,
+    settings: Settings,
+    target: ScanTarget,
+    on_update: Channel<ScanUpdate>,
+) -> Result<ScanRecord, AppError> {
     let handle = app.clone();
     let record = tauri::async_runtime::spawn_blocking(move || {
         let (kind, options) = plan(&handle, target, &settings)?;
@@ -156,7 +194,7 @@ pub async fn start_scan(
     .await
     .map_err(|e| AppError::with("scan_failed", e))??;
 
-    if let Some(path) = last_scan_path(&app)
+    if let Some(path) = last_scan_path(app)
         && let Err(e) = store::save(&path, &record)
     {
         eprintln!("hexawall-desktop: could not save the scan record: {e}");
@@ -217,15 +255,21 @@ fn plan(
     Ok((kind, options))
 }
 
-fn quick_roots(app: &AppHandle) -> Vec<PathBuf> {
+/// Where files from outside usually land.
+pub fn arrival_folders(app: &AppHandle) -> Vec<PathBuf> {
     let paths = app.path();
-    let mut roots: Vec<PathBuf> = [paths.download_dir(), paths.desktop_dir()]
+    // Without its own Desktop folder, Linux reports the whole home folder.
+    let home = paths.home_dir().ok();
+    [paths.download_dir(), paths.desktop_dir()]
         .into_iter()
         .flatten()
-        .collect();
-    if let Ok(home) = paths.home_dir() {
-        // Without its own Desktop folder, Linux reports the whole home folder.
-        roots.retain(|root| *root != home);
+        .filter(|folder| Some(folder) != home.as_ref())
+        .collect()
+}
+
+fn quick_roots(app: &AppHandle) -> Vec<PathBuf> {
+    let mut roots = arrival_folders(app);
+    if let Ok(home) = app.path().home_dir() {
         roots.extend(platform::autostart_folders(&home));
     }
     roots.extend(platform::temporary_folders());
@@ -258,12 +302,12 @@ fn run(
                 verdict => {
                     threats += 1;
                     if threats <= LIST_LIMIT {
-                        let threat = Threat {
-                            id: findings.add(Finding::new(path, report)),
-                            path: path.as_path().into(),
+                        let threat = Threat::new(
+                            findings.add(Finding::new(path, report)),
+                            path.as_path().into(),
                             verdict,
-                            detections: report.detections.clone(),
-                        };
+                            report.detections.clone(),
+                        );
                         send(ScanUpdate::Threat { threat });
                     }
                 }

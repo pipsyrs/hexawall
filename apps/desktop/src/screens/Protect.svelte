@@ -2,36 +2,42 @@
   import { onMount } from "svelte";
 
   import {
-    type AppError,
     listProtected,
     protect,
     protectAgain,
     type ProtectedItem,
-    toAppError,
     unprotect,
   } from "../lib/api.ts";
   import { splitPath } from "../lib/path.ts";
+  import Spinner from "../lib/Spinner.svelte";
   import { app } from "../lib/state.svelte.ts";
 
   const t = $derived(app.t);
 
   let items = $state.raw<ProtectedItem[] | null>(null);
   let busy = $state(false);
-  let problem = $state<AppError | null>(null);
 
   onMount(() => void run(listProtected));
 
   /** Every action returns the new list, with the state read from the disk. */
   async function run(work: () => Promise<ProtectedItem[]>) {
     busy = true;
-    problem = null;
     try {
+      const before = items;
       items = await work();
+      if (before) tellChange(before, items);
     } catch (error) {
-      problem = toAppError(error);
+      app.fail(error);
       items = await listProtected().catch(() => items);
     }
     busy = false;
+  }
+
+  /** Nothing changed when the user closed the dialog. */
+  function tellChange(before: ProtectedItem[], after: ProtectedItem[]) {
+    const locked = (list: ProtectedItem[]) => list.filter((i) => i.state === "locked").length;
+    if (locked(after) > locked(before)) app.tell(t.protectLocked);
+    else if (after.length < before.length) app.tell(t.protectUnlocked);
   }
 </script>
 
@@ -48,11 +54,8 @@
     </button>
   </div>
 
-  {#if problem}
-    <p class="problem" role="alert">
-      {t.errors[problem.code] ?? t.errors.unknown}
-      {problem.detail}
-    </p>
+  {#if busy}
+    <p role="status"><Spinner />{items ? t.protectWorking : t.loading}</p>
   {/if}
 
   {#if items && items.length > 0}

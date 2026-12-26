@@ -92,23 +92,31 @@ pub fn temporary_folders() -> Vec<PathBuf> {
     folders
 }
 
-/// Program files of running processes that the current user may inspect.
-/// Empty where the operating system offers no simple list.
-pub fn running_programs() -> Vec<PathBuf> {
-    if !cfg!(target_os = "linux") {
-        return Vec::new();
+/// Folders where programs are installed, unpacked, or put in place by hand.
+/// Those of the system are left out, since only the system changes them.
+pub fn program_folders(home: &Path) -> Vec<PathBuf> {
+    if cfg!(windows) {
+        let known = ["ProgramFiles", "ProgramFiles(x86)"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from);
+        return known
+            .chain([home.join(r"AppData\Local\Programs")])
+            .collect();
     }
-    let Ok(processes) = std::fs::read_dir("/proc") else {
-        return Vec::new();
+    let (personal, shared): (&[&str], &[&str]) = if cfg!(target_os = "macos") {
+        (&["Applications"], &["/Applications", "/usr/local/bin"])
+    } else {
+        (
+            &[".local/bin", "bin", ".local/share/applications"],
+            &["/opt", "/usr/local/bin", "/usr/local/sbin"],
+        )
     };
-    let mut programs: Vec<_> = processes
-        .flatten()
-        .filter(|entry| entry.file_name().as_encoded_bytes()[0].is_ascii_digit())
-        .filter_map(|entry| std::fs::read_link(entry.path().join("exe")).ok())
-        .collect();
-    programs.sort();
-    programs.dedup();
-    programs
+    personal
+        .iter()
+        .map(|folder| home.join(folder))
+        .chain(shared.iter().map(PathBuf::from))
+        .collect()
 }
 
 #[cfg(unix)]
@@ -187,13 +195,6 @@ mod tests {
                      broken\n";
         let expected = ["/mnt/My NAS", "/home/me/remote"].map(PathBuf::from);
         assert_eq!(parse_remote_mounts(table), expected);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn running_programs_include_this_test() {
-        let this = std::env::current_exe().unwrap().canonicalize().unwrap();
-        assert!(running_programs().contains(&this));
     }
 
     #[test]

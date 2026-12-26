@@ -17,6 +17,9 @@ use hexawall_platform::{HeldFile, is_system_path};
 pub use record::{Item, ItemId};
 use record::{Record, to_hex};
 
+/// Contents the user restored, as a list of hashes.
+const ALLOWED: &str = "allowed.json";
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("the file changed after the scan")]
@@ -94,6 +97,16 @@ impl Vault {
         Ok(Self::new(data.join("quarantine")))
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The user restored a file with this content, so it is not taken away again
+    /// unless they ask for it.
+    pub fn is_allowed(&self, sha256: &str) -> bool {
+        self.allowed().iter().any(|known| known == sha256)
+    }
+
     pub fn quarantine(&self, finding: &Finding) -> Result<Item, Error> {
         let path = without_folder_links(&finding.path)?;
         if is_system_path(&path) {
@@ -123,6 +136,8 @@ impl Vault {
         }
         held.remove().map_err(from_original)?;
         copy.keep();
+        // The file is locked away already, so a failure here changes nothing for it.
+        let _ = self.set_allowed(&record.item.sha256, false);
         Ok(record.item)
     }
 
@@ -160,6 +175,12 @@ impl Vault {
         self.verify(&record)?;
 
         let mut output = create_private(&target)?;
+        // Known before the content is there, so real-time protection never takes it back.
+        if let Err(e) = self.set_allowed(&record.item.sha256, true) {
+            drop(output);
+            let _ = fs::remove_file(&target);
+            return Err(e);
+        }
         let written = File::open(self.blob_path(id))
             .map_err(Error::from)
             .and_then(|blob| blob::unseal(blob, &mut output, &record.key()?))
@@ -181,6 +202,32 @@ impl Vault {
     pub fn delete(&self, id: ItemId) -> Result<(), Error> {
         let _lock = self.lock()?;
         self.discard(id)
+    }
+
+    fn allowed(&self) -> Vec<String> {
+        fs::read(self.folder.join(ALLOWED))
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn set_allowed(&self, sha256: &str, allow: bool) -> Result<(), Error> {
+        let mut list = self.allowed();
+        if list.iter().any(|known| known == sha256) == allow {
+            return Ok(());
+        }
+        if allow {
+            list.push(sha256.to_owned());
+        } else {
+            list.retain(|known| known != sha256);
+        }
+        let path = self.folder.join(ALLOWED);
+        let temporary = path.with_extension("new");
+        fs::write(
+            &temporary,
+            serde_json::to_vec(&list).map_err(io::Error::from)?,
+        )?;
+        Ok(fs::rename(&temporary, &path)?)
     }
 
     /// The record goes first: a copy without a record is cleaned up later.

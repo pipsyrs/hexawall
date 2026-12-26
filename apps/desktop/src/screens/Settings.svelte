@@ -29,7 +29,16 @@
 </script>
 
 {#snippet toggle(
-  name: "launchAtLogin" | "startMinimized" | "checkUpdates",
+  name:
+    | "launchAtLogin"
+    | "startMinimized"
+    | "scanAtLogin"
+    | "closeToTray"
+    | "minimizeToTray"
+    | "realtime"
+    | "blockSuspicious"
+    | "checkUpdates"
+    | "installUpdates",
   label: string,
   help: string,
   disabled = false,
@@ -132,6 +141,17 @@
   </section>
 
   <section>
+    <h2>{t.guardTitle}</h2>
+    {@render toggle("realtime", t.realtime, t.realtimeHelp)}
+    {@render toggle(
+      "blockSuspicious",
+      t.blockSuspicious,
+      t.blockSuspiciousHelp,
+      !settings.realtime,
+    )}
+  </section>
+
+  <section>
     <h2>{t.scanning}</h2>
 
     <div class="row">
@@ -189,11 +209,34 @@
       t.startMinimizedHelp,
       !settings.launchAtLogin,
     )}
+    {@render toggle(
+      "scanAtLogin",
+      t.scanAtLogin,
+      t.scanAtLoginHelp,
+      !settings.launchAtLogin,
+    )}
+  </section>
+
+  <section>
+    <h2>{t.background}</h2>
+    {@render toggle("closeToTray", t.closeToTray, t.closeToTrayHelp)}
+    {@render toggle(
+      "minimizeToTray",
+      t.minimizeToTray,
+      app.info.canMinimizeToTray ? t.minimizeToTrayHelp : t.minimizeToTrayUnknown,
+      !app.info.canMinimizeToTray,
+    )}
   </section>
 
   <section bind:this={updates}>
     <h2>{t.updatesTitle}</h2>
     {@render toggle("checkUpdates", t.checkUpdates, t.checkUpdatesHelp)}
+    {@render toggle(
+      "installUpdates",
+      t.installUpdates,
+      t.installUpdatesHelp,
+      !settings.checkUpdates || !app.info.canSelfUpdate,
+    )}
     <Updates />
   </section>
 

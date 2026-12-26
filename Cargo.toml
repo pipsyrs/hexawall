@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
@@ -14,6 +14,7 @@ publish = false
 hexawall-cleaner = { path = "crates/hexawall-cleaner" }
 hexawall-core = { path = "crates/hexawall-core" }
 hexawall-engine = { path = "crates/hexawall-engine" }
+hexawall-guard = { path = "crates/hexawall-guard" }
 hexawall-ipc = { path = "crates/hexawall-ipc" }
 hexawall-platform = { path = "crates/hexawall-platform" }
 hexawall-quarantine = { path = "crates/hexawall-quarantine" }
@@ -26,6 +27,7 @@ flate2 = "1.1"
 getrandom = "0.4"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 memchr = "2.7"
+notify = "9.0"
 proptest = "1.12"
 ruzstd = "0.9"
 serde = { version = "1.0", features = ["derive"] }

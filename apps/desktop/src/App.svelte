@@ -1,8 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import { activity } from "./lib/activity.svelte.ts";
   import Emblem from "./lib/Emblem.svelte";
   import { app, type Screen } from "./lib/state.svelte.ts";
+  import Toasts from "./lib/Toasts.svelte";
+  import UpdateDialog from "./lib/UpdateDialog.svelte";
+  import About from "./screens/About.svelte";
   import Cleanup from "./screens/Cleanup.svelte";
   import Protect from "./screens/Protect.svelte";
   import Quarantine from "./screens/Quarantine.svelte";
@@ -19,7 +23,6 @@
 
   $effect(() => app.applyTheme());
 
-  const openThreats = $derived(app.threats.length - app.movedThreats);
   const screens = $derived<[Screen, string][]>([
     ["scan", app.t.navScan],
     ["results", app.t.navResults],
@@ -27,6 +30,7 @@
     ["cleanup", app.t.navCleanup],
     ["protect", app.t.navProtect],
     ["settings", app.t.navSettings],
+    ["about", app.t.navAbout],
   ]);
 </script>
 
@@ -46,8 +50,8 @@
               onclick={() => (app.screen = screen)}
             >
               {label}
-              {#if screen === "results" && openThreats > 0}
-                <span class="count">{app.number(openThreats)}</span>
+              {#if screen === "results" && app.openThreats > 0}
+                <span class="count">{app.number(app.openThreats)}</span>
               {:else if screen === "settings" && app.update}
                 <span class="dot"></span>
                 <span class="visually-hidden">{app.t.updateAvailable(app.update.version)}</span>
@@ -60,17 +64,6 @@
     </nav>
 
     <main>
-      {#if app.error}
-        <div class="error" role="alert">
-          <p>
-            {app.t.errors[app.error.code] ?? app.t.errors.unknown}
-            {#if app.error.detail}
-              <span class="detail selectable">{app.error.detail}</span>
-            {/if}
-          </p>
-          <button class="button" onclick={() => (app.error = null)}>{app.t.close}</button>
-        </div>
-      {/if}
       {#if app.screen === "scan"}
         <Scan />
       {:else if app.screen === "results"}
@@ -81,12 +74,20 @@
         <Cleanup />
       {:else if app.screen === "protect"}
         <Protect />
+      {:else if app.screen === "about"}
+        <About />
       {:else}
         <Settings />
       {/if}
     </main>
   </div>
+  <UpdateDialog />
 {/if}
+
+{#if activity.count > 0}
+  <div class="activity" role="progressbar" aria-label={app.t.loading}></div>
+{/if}
+<Toasts />
 
 <style>
   .frame {
@@ -173,20 +174,37 @@
     overflow-y: auto;
   }
 
-  .error {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-    padding: 0.75rem 1.5rem;
-    border-bottom: 1px solid var(--danger);
-    background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  .activity {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 10;
+    height: 3px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
-  .detail {
+  .activity::after {
+    content: "";
     display: block;
-    color: var(--muted);
-    font-size: 0.8125rem;
-    overflow-wrap: anywhere;
+    width: 35%;
+    height: 100%;
+    background: var(--accent);
+    animation: pass 1.1s ease-in-out infinite;
+  }
+
+  @keyframes pass {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(290%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .activity::after {
+      width: 100%;
+      animation: none;
+    }
   }
 </style>

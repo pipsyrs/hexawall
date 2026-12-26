@@ -4,53 +4,69 @@
   import { type AppError, deleteItems, type Item, restoreItem, toAppError } from "../lib/api.ts";
   import FileEntry from "../lib/FileEntry.svelte";
   import { displayPath } from "../lib/path.ts";
+  import Spinner from "../lib/Spinner.svelte";
   import { app } from "../lib/state.svelte.ts";
 
   const t = $derived(app.t);
   const items = $derived(app.quarantine.items);
 
   let busy = $state(false);
+  let loading = $state(true);
+  /** What the running action does, and to which item. */
+  let working = $state<{ id: string; action: "restore" | "delete" } | null>(null);
   /** The item, or everything, that waits for a yes. */
   let asking = $state<{ id: string | "all"; action: "restore" | "delete" } | null>(null);
   let problem = $state<{ id: string; error: AppError } | null>(null);
-  let restoredTo = $state<string | null>(null);
 
   /** Another folder helps against these, but not against a damaged copy. */
   const MOVABLE = ["restore_exists", "restore_no_folder", "file_denied"];
 
-  onMount(() => void app.loadQuarantine());
+  onMount(async () => {
+    await app.loadQuarantine();
+    loading = false;
+  });
 
-  async function run(id: string, work: () => Promise<void>) {
+  async function run(
+    id: string,
+    action: "restore" | "delete",
+    work: () => Promise<void>,
+  ) {
     busy = true;
+    working = { id, action };
     asking = null;
     problem = null;
-    restoredTo = null;
     try {
       await work();
     } catch (error) {
       problem = { id, error: toAppError(error) };
+      app.fail(error);
     }
     await app.loadQuarantine();
     busy = false;
+    working = null;
   }
 
   const restore = (item: Item, elsewhere = false) =>
-    run(item.id, async () => {
+    run(item.id, "restore", async () => {
       const path = await restoreItem(item.id, elsewhere);
       if (path === null) return;
-      restoredTo = displayPath(path);
       app.markRestored(item.id);
+      app.tell(t.restored(displayPath(path)));
     });
 
-  const remove = (id: string, ids: string[]) => run(id, () => deleteItems(ids));
+  const remove = (id: string, ids: string[]) =>
+    run(id, "delete", async () => {
+      await deleteItems(ids);
+      app.tell(t.deleted);
+    });
 
 </script>
 
 <div class="screen">
   <h1>{t.quarantineTitle}</h1>
 
-  {#if restoredTo !== null}
-    <p role="status" class="path">{t.restored(restoredTo)}</p>
+  {#if loading && items.length === 0}
+    <p role="status"><Spinner />{t.loading}</p>
   {/if}
 
   {#if items.length > 0}
@@ -66,7 +82,11 @@
           {:else}
             <p class="note muted">{t.movedOn(app.dateTime(item.quarantinedAt), app.fileSize(item.size))}</p>
           {/if}
-          {#if asking?.id === item.id}
+          {#if working?.id === item.id}
+            <p role="status">
+              <Spinner />{working.action === "restore" ? t.restoring : t.deleting}
+            </p>
+          {:else if asking?.id === item.id}
             <p class="note">
               {asking.action === "delete" ? t.deleteConfirm : t.restoreConfirm}
             </p>
@@ -102,7 +122,9 @@
 
     {#if items.length > 1}
       <div class="all">
-        {#if asking?.id === "all"}
+        {#if working?.id === "all"}
+          <p role="status"><Spinner />{t.deleting}</p>
+        {:else if asking?.id === "all"}
           <p class="note">{t.deleteAllConfirm(app.number(items.length))}</p>
           <button
             class="button danger"
@@ -128,7 +150,7 @@
         {problem.error.detail}
       </p>
     {/if}
-  {:else}
+  {:else if !loading}
     <p class="muted">{t.quarantineEmpty}</p>
   {/if}
 
@@ -142,10 +164,6 @@
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
-  }
-
-  .path {
-    overflow-wrap: anywhere;
   }
 
   .note {
