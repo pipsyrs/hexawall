@@ -1,8 +1,14 @@
-name: Trial
+name: Release
 
+# Pushing a tag equal to the VERSION file, such as beta-0.1.0, builds every
+# platform and prepares a draft. Installed copies see the update only after the
+# owner publishes the draft.
+#
+# Needs the secret TAURI_SIGNING_PRIVATE_KEY. Without it the build fails, so an
+# unsigned update can never be released.
 on:
   push:
-    branches: ["try/**"]
+    tags: ["beta-*", "v*", "[0-9]*"]
 
 permissions:
   contents: read
@@ -15,6 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, name: linux-x64, bundles: "deb,rpm" }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, bundles: "deb,rpm" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, bundles: nsis }
           # One package for both kinds of Mac, so a single machine is enough.
           - { os: macos-15, target: universal-apple-darwin, name: macos-universal, bundles: "app,dmg" }
     name: ${{ matrix.name }}
@@ -33,6 +42,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the tag matches the version
+        run: test "$GITHUB_REF_NAME" = "$(tr -d '[:space:]' < VERSION)"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -66,11 +77,9 @@ jobs:
       - name: Package and sign
         working-directory: apps/desktop
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
-        run: |
-          npx tauri signer generate --ci -w "$RUNNER_TEMP/trial.key" > /dev/null
-          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/trial.key")"
-          npx tauri bundle --ci --target "$TARGET" --bundles "$BUNDLES" --config src-tauri/tauri.bundle.conf.json
+        run: npx tauri bundle --ci --target "$TARGET" --bundles "$BUNDLES" --config src-tauri/tauri.bundle.conf.json
       - name: Collect the files
         run: |
           mkdir dist
@@ -88,17 +97,31 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-      - name: Look inside
+  draft:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      # Not marked as a pre-release: GitHub leaves those out of the "latest"
+      # address that installed copies check.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cd "$RUNNER_TEMP" && tar xzf "$GITHUB_WORKSPACE/dist/HexaWall-macos-universal.app.tar.gz"
-          for program in HexaWall.app/Contents/MacOS/*; do
-            echo "$program: $(lipo -archs "$program")"
-            test "$(lipo -archs "$program" | wc -w)" -eq 2
-          done
-          app=HexaWall.app/Contents/MacOS
-          mkdir files && echo hello > files/a && "$app/hexawall" scan files
-          printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-' 'ANTIVIRUS-TEST-FILE!$H+H*' > files/bad.com
-          "$app/hexawall" scan files && exit 1
-          arch -x86_64 "$app/hexawall" --version || echo "no Rosetta here"
-          "$app/hexawall-desktop" > app.log 2>&1 & sleep 15
-          kill -0 $! && echo "app is running"; kill $!; cat app.log
+          node apps/desktop/scripts/latest.ts dist
+          node -p 'JSON.parse(require("fs").readFileSync("dist/latest.json")).notes' > notes.md
+          rm dist/*.sig
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "HexaWall $GITHUB_REF_NAME" --notes-file notes.md dist/*
