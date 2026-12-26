@@ -25,7 +25,8 @@ jobs:
           - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, name: linux-arm64, bundles: "deb,rpm" }
           - { os: windows-latest, target: x86_64-pc-windows-msvc, name: windows-x64, bundles: nsis }
           # One package for both kinds of Mac, so a single machine is enough.
-          - { os: macos-15, target: universal-apple-darwin, name: macos-universal, bundles: "app,dmg" }
+          # GitHub often has no free ARM machine for macOS, but Intel ones.
+          - { os: macos-15-intel, target: universal-apple-darwin, name: macos-universal, bundles: "app,dmg" }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
